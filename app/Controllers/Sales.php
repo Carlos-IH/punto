@@ -315,6 +315,21 @@ class Sales extends Secure_Controller
         foreach ($order['matches'] as $index => $match) {
             $itemId = (string) $match['item_id'];
             $itemInfo = $resolvedItems[$index];
+
+            // The parser resolves against the catalog's primary key. Keep the
+            // canonical value returned by the item model so a numeric barcode
+            // that happens to equal an item id cannot make the sale library
+            // resolve a different row on its second lookup.
+            if ($itemInfo === '') {
+                error_log(sprintf('Voice order item not found: parser_item_id=%s term=%s', $itemId, $match['term']));
+                return [
+                    'success'   => false,
+                    'ambiguous' => $order['ambiguous'],
+                    'message'   => lang('Sales.voice_order_not_found'),
+                ];
+            }
+
+            $itemId = (string) $itemInfo->item_id;
             $quantity = (string) $match['quantity'];
             $quantityDecimals = $itemInfo !== '' && $itemInfo->item_type == ITEM_AMOUNT_ENTRY
                 ? amount_entry_quantity_decimals()
@@ -337,6 +352,15 @@ class Sales extends Secure_Controller
             $quantity = bcmul($quantity, (string) $quantitySign, $quantityDecimals);
 
             if (!$this->sale_lib->add_item($itemId, $itemLocation, $quantity, $discount, $discountType)) {
+                error_log(sprintf(
+                    'Voice order add_item rejected: item_id=%s item_number=%s item_type=%s quantity=%s location=%s term=%s',
+                    $itemId,
+                    (string) $itemInfo->item_number,
+                    (string) $itemInfo->item_type,
+                    $quantity,
+                    (string) $itemLocation,
+                    $match['term']
+                ));
                 log_message('error', 'Voice order could not add item {itemId}: itemInfo={itemInfo}, quantity={quantity}, location={location}', [
                     'itemId'   => $itemId,
                     'itemInfo' => $itemInfo === '' ? 'not-found' : 'found',
