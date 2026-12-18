@@ -233,15 +233,24 @@ class Sales extends Secure_Controller
     {
         $transcript = trim((string) $this->request->getPost('transcript'));
         $order = $this->item_voice_alias->parseVoiceOrder($transcript);
+        return $this->response->setJSON($this->addVoiceOrderToCart($order));
+    }
+
+    /**
+     * Adds a parsed voice order to the current sale and returns a structured
+     * result shared by the microphone endpoint and the normal item field.
+     */
+    private function addVoiceOrderToCart(array $order): array
+    {
 
         if ($order['matches'] === []) {
-            return $this->response->setJSON([
+            return [
                 'success'   => false,
                 'ambiguous' => $order['ambiguous'],
                 'message'   => $order['ambiguous'] !== []
                     ? lang('Sales.voice_order_ambiguous')
                     : lang('Sales.voice_order_not_found'),
-            ]);
+            ];
         }
 
         // Standard items are sold only as complete pieces. Validate the whole
@@ -262,14 +271,14 @@ class Sales extends Secure_Controller
         }
 
         if ($fractionalStandardTerms !== []) {
-            return $this->response->setJSON([
+            return [
                 'success'   => false,
                 'ambiguous' => $order['ambiguous'],
                 'message'   => lang(
                     'Sales.voice_standard_item_fractional',
                     [implode(', ', array_unique($fractionalStandardTerms))]
                 ),
-            ]);
+            ];
         }
 
         $discount = $this->config['default_sales_discount'];
@@ -312,20 +321,34 @@ class Sales extends Secure_Controller
             $quantity = bcmul($quantity, (string) $quantitySign, $quantityDecimals);
 
             if (!$this->sale_lib->add_item($itemId, $itemLocation, $quantity, $discount, $discountType)) {
-                return $this->response->setJSON([
+                return [
                     'success' => false,
                     'message' => lang('Sales.voice_order_failed'),
-                ]);
+                ];
             }
         }
 
-        return $this->response->setJSON([
+        return [
             'success'   => true,
             'ambiguous' => $order['ambiguous'],
             'message'   => $order['ambiguous'] !== []
                 ? lang('Sales.voice_order_partial')
                 : '',
-        ]);
+        ];
+    }
+
+    /**
+     * Detects quantity/amount wording entered in the regular item field.
+     * Ordinary item names and aliases continue through the normal barcode/name
+     * path; natural phrases are sent through the same parser as microphone
+     * orders.
+     */
+    private function isVoiceOrderText(string $text): bool
+    {
+        $text = Item_voice_alias::normalize($text);
+
+        return preg_match('/(?:^|\s)(?:medio|media|mitad|cuarto|\d+\/\d+)\s+(?:(?:kilo|kilos|kilogramo|kilogramos|kg|gramo|gramos|g)\s+)?(?:de|del)\s+/u', $text) === 1
+            || preg_match('/(?:^|\s)(?:por\s+)?(?:\d+(?:[.,]\d+)?|once|doce|trece|catorce|quince|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien)\s+pesos?(?:\s+(?:de|del))?\s+/u', $text) === 1;
     }
 
     /**
@@ -685,6 +708,27 @@ class Sales extends Secure_Controller
         }
 
         $item_id_or_number_or_item_kit_or_receipt = $this->request->getPost('item', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+
+        // The microphone writes into this same field, and users may also type
+        // a natural request there. Route quantity/amount phrases through the
+        // voice parser instead of trying to add the whole sentence as an item
+        // number (which produced the generic "unable to add" message).
+        if ($this->isVoiceOrderText($item_id_or_number_or_item_kit_or_receipt)) {
+            $voiceOrder = $this->item_voice_alias->parseVoiceOrder($item_id_or_number_or_item_kit_or_receipt);
+            $voiceResult = $this->addVoiceOrderToCart($voiceOrder);
+
+            if (!$voiceResult['success']) {
+                $data['error'] = $voiceResult['message'];
+            } elseif ($voiceResult['ambiguous'] !== []) {
+                $ambiguousText = array_map(
+                    static fn (array $item): string => $item['term'] . ': ' . implode(', ', $item['options']),
+                    $voiceResult['ambiguous']
+                );
+                $data['warning'] = $voiceResult['message'] . ' ' . implode('; ', $ambiguousText);
+            }
+
+            return $this->reload($data);
+        }
 
         // A unique voice alias can be submitted directly (for example,
         // "medio de arroz") without first selecting the autocomplete row.

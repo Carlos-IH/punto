@@ -75,7 +75,7 @@ class Item_voice_alias extends Model
             'a', 'al', 'con', 'de', 'del', 'el', 'en', 'la', 'las', 'los',
             'para', 'por', 'un', 'una', 'y', 'kilo', 'kilos', 'kilogramo',
             'kilogramos', 'kg', 'gramo', 'gramos', 'g', 'litro', 'litros',
-            'l', 'peso', 'pesos'
+            'l', 'peso', 'pesos', 'medio', 'media', 'mitad', 'cuarto'
         ];
 
         $addTerm = static function (string $value, int $itemId, string $display) use (&$terms, $voiceStopWords): void {
@@ -161,6 +161,17 @@ class Item_voice_alias extends Model
             $itemTerms = $candidate['item_terms'];
             $prefix = substr($normalizedTranscript, $previousEnd, $candidate['start'] - $previousEnd);
             $parsedQuantity = $this->parseVoiceQuantity($prefix);
+            $termQuantity = $this->parseVoiceQuantityFromTerm($candidate['term']);
+
+            // An alias may have been registered exactly as the customer says
+            // it, including the quantity (for example, "medio de huevo").
+            // In that case the candidate starts at the beginning of the
+            // quantity and the prefix is empty, so recover the directive from
+            // the matched alias instead of silently using one whole unit.
+            if ($termQuantity !== null
+                && ($prefix === '' || ($parsedQuantity['amount'] === null && (float) $parsedQuantity['quantity'] === 1.0))) {
+                $parsedQuantity = $termQuantity;
+            }
 
             $requiresAmountEntry = $parsedQuantity['amount'] !== null
                 || fmod((float) $parsedQuantity['quantity'], 1.0) != 0.0;
@@ -200,6 +211,33 @@ class Item_voice_alias extends Model
         }
 
         return ['matches' => $matches, 'ambiguous' => $ambiguous];
+    }
+
+    private function parseVoiceQuantityFromTerm(string $term): ?array
+    {
+        $term = self::normalize($term);
+        $numberPattern = '(?:\d+(?:[.,]\d+)?|once|doce|trece|catorce|quince|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien)';
+        $amountPattern = '/^(?:por\s+)?(' . $numberPattern . ')\s+pesos?(?:\s+(?:de|del))?\s+/u';
+
+        if (preg_match($amountPattern, $term, $matches)) {
+            return [
+                'quantity' => 1.0,
+                'amount'   => $this->parseVoiceNumber($matches[1]),
+            ];
+        }
+
+        $quantityPattern = '/^(\d+(?:[.,]\d+)?|\d+\/\d+|medio|media|mitad|cuarto|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)'
+            . '(?:\s+(?:kilo|kilos|kilogramo|kilogramos|kg|gramo|gramos|g|litro|litros|l))?'
+            . '\s+(?:de|del)\s+/u';
+
+        if (!preg_match($quantityPattern, $term, $matches)) {
+            return null;
+        }
+
+        return [
+            'quantity' => $this->parseVoiceNumber($matches[1]),
+            'amount'   => null,
+        ];
     }
 
     private function parseVoiceQuantity(string $prefix): array
@@ -334,11 +372,14 @@ class Item_voice_alias extends Model
     public static function normalize(string $value): string
     {
         $value = mb_strtolower(trim($value), 'UTF-8');
+        // Keep fractions intact so "1/4 de azúcar" remains a quarter and is
+        // not normalized into the unrelated text "1 4 de azúcar".
+        $value = preg_replace_callback('/(\d+)\s*\/\s*(\d+)/u', static fn (array $matches): string => $matches[1] . '/' . $matches[2], $value) ?? $value;
         $value = strtr($value, [
             'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u',
             'ü' => 'u', 'ñ' => 'n',
         ]);
-        $value = preg_replace('/[^\p{L}\p{N}]+/u', ' ', $value) ?? '';
+        $value = preg_replace('/[^\p{L}\p{N}\/]+/u', ' ', $value) ?? '';
 
         return trim(preg_replace('/\s+/', ' ', $value) ?? '');
     }
