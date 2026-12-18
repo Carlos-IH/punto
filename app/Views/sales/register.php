@@ -129,6 +129,12 @@ helper('url');
                     <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => ++$tabindex]) ?>
                     <span class="ui-helper-hidden-accessible" role="status"></span>
                 </li>
+                <li class="pull-left" style="margin-left: 6px;">
+                    <button type="button" id="voice_order_button" class="btn btn-default btn-sm" title="<?= esc(lang(ucfirst($controller_name) . '.voice_order')) ?>" aria-label="<?= esc(lang(ucfirst($controller_name) . '.voice_order')) ?>">
+                        <span style="font-size: 16px; line-height: 12px;">🎤</span>
+                    </button>
+                    <small id="voice_order_status" class="text-muted" style="display: none; margin-left: 4px;"></small>
+                </li>
                 <li class="pull-right">
                     <button id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-new="<?= lang('Common.new') ?>" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "items/view" ?>" title="<?= lang(ucfirst($controller_name) . ".new_item") ?>">
                         <span class="glyphicon glyphicon-tag">&nbsp;</span><?= lang(ucfirst($controller_name) . ".new_item") ?>
@@ -705,6 +711,52 @@ helper('url');
                 return false;
             }
         });
+
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const $voiceButton = $('#voice_order_button');
+        const $voiceStatus = $('#voice_order_status');
+
+        if (!SpeechRecognition) {
+            $voiceButton.prop('disabled', true).attr('title', "<?= esc(lang(ucfirst($controller_name) . '.voice_not_supported'), 'js') ?>");
+        } else {
+            const recognition = new SpeechRecognition();
+            recognition.lang = 'es-MX';
+            recognition.continuous = false;
+            recognition.interimResults = true;
+            recognition.maxAlternatives = 3;
+
+            recognition.onstart = function() {
+                $voiceButton.removeClass('btn-default').addClass('btn-danger');
+                $voiceStatus.text("<?= esc(lang(ucfirst($controller_name) . '.voice_listening'), 'js') ?>").show();
+            };
+
+            recognition.onresult = function(event) {
+                let transcript = '';
+                for (let index = event.resultIndex; index < event.results.length; index++) {
+                    transcript += event.results[index][0].transcript;
+                }
+                $('#item').val($.trim(transcript));
+            };
+
+            recognition.onerror = function() {
+                $voiceStatus.hide();
+            };
+
+            recognition.onend = function() {
+                $voiceButton.removeClass('btn-danger').addClass('btn-default');
+                $voiceStatus.hide();
+                $('#item').focus();
+                $('#item').autocomplete('search', $('#item').val());
+            };
+
+            $voiceButton.click(function() {
+                try {
+                    recognition.start();
+                } catch (error) {
+                    recognition.stop();
+                }
+            });
+        }
 
         $('#item').keypress(function(e) {
             if (e.which == 13) {

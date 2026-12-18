@@ -10,6 +10,7 @@ use App\Models\Item;
 use App\Models\Item_kit;
 use App\Models\Item_quantity;
 use App\Models\Item_taxes;
+use App\Models\Item_voice_alias;
 use App\Models\Stock_location;
 use App\Models\Supplier;
 use App\Models\Tax_category;
@@ -38,6 +39,7 @@ class Items extends Secure_Controller
     private Item_kit $item_kit;
     private Item_quantity $item_quantity;
     private Item_taxes $item_taxes;
+    private Item_voice_alias $item_voice_alias;
     private Stock_location $stock_location;
     private Supplier $supplier;
     private Tax_category $tax_category;
@@ -63,6 +65,7 @@ class Items extends Secure_Controller
         $this->item_kit = model(Item_kit::class);
         $this->item_quantity = model(Item_quantity::class);
         $this->item_taxes = model(Item_taxes::class);
+        $this->item_voice_alias = model(Item_voice_alias::class);
         $this->stock_location = model(Stock_location::class);
         $this->supplier = model(Supplier::class);
         $this->tax_category = model(Tax_category::class);
@@ -469,6 +472,7 @@ class Items extends Secure_Controller
         );
 
         $data['item_info'] = $item_info;
+        $data['voice_aliases'] = $item_id === NEW_ENTRY ? [] : $this->item_voice_alias->getForItem($item_id);
 
         $suppliers = ['' => lang('Items.none')];
 
@@ -827,6 +831,22 @@ class Items extends Secure_Controller
             }
         }
 
+        $voiceAliasesInput = $this->request->getPost('voice_aliases');
+        if (!empty($voiceAliasesInput) && is_array($voiceAliasesInput)) {
+            $error = $this->validateFields([
+                'voice_aliases.*' => 'permit_empty|max_length[100]|unicode_alpha_numeric_punct',
+            ], [
+                'voice_aliases.*' => [
+                    'max_length'                  => lang('Items.voice_alias_invalid'),
+                    'unicode_alpha_numeric_punct' => lang('Items.voice_alias_invalid'),
+                ],
+            ], $itemId);
+
+            if ($error !== null) {
+                return $error;
+            }
+        }
+
         return null;
     }
 
@@ -1005,6 +1025,8 @@ class Items extends Secure_Controller
                 }
             }
             $success = $success && $this->saveItemAttributes($itemId);
+            $voiceAliases = $this->request->getPost('voice_aliases');
+            $success = $success && $this->item_voice_alias->replaceForItem($itemId, is_array($voiceAliases) ? $voiceAliases : []);
         }
 
         // Check all success conditions before committing

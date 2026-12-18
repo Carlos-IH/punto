@@ -1034,6 +1034,23 @@ class Item extends Model
             $suggestions[] = ['value' => $row->item_id, 'label' => $this->get_search_suggestion_label($row)];
         }
 
+        // Voice aliases are also valid product search terms. Keep the item label
+        // canonical so selecting an alias adds the actual catalog item to sales.
+        if ($search !== '') {
+            $builder = $this->db->table('items');
+            $builder->select('items.*');
+            $builder->distinct();
+            $builder->join('item_voice_aliases', 'item_voice_aliases.item_id = items.item_id');
+            $builder->where('items.deleted', $filters['is_deleted']);
+            $builder->whereIn('items.item_type', $non_kit);
+            $builder->like('item_voice_aliases.alias', $search);
+            $builder->orderBy('items.name', 'asc');
+
+            foreach ($builder->get()->getResult() as $row) {
+                $suggestions[] = ['value' => $row->item_id, 'label' => $this->get_search_suggestion_label($row)];
+            }
+        }
+
         if (!$unique) {
             // Search by category
             $builder = $this->db->table('items');

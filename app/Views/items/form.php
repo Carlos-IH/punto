@@ -20,6 +20,7 @@
  * @var string $image_path
  * @var string $selected_low_sell_item
  * @var int $selected_low_sell_item_id
+ * @var array $voice_aliases
  * @var string $controller_name
  * @var array $config
  */
@@ -55,6 +56,40 @@
                     'class' => 'form-control input-sm',
                     'value' => $item_info->name
                 ]) ?>
+            </div>
+        </div>
+
+        <div class="form-group form-group-sm">
+            <?= form_label(lang('Items.voice_aliases'), 'voice_alias_input', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-8">
+                <div class="input-group input-group-sm">
+                    <?= form_input([
+                        'id'          => 'voice_alias_input',
+                        'class'       => 'form-control',
+                        'placeholder' => lang('Items.voice_alias_placeholder'),
+                        'maxlength'   => 100
+                    ]) ?>
+                    <span class="input-group-btn">
+                        <button type="button" id="add_voice_alias_button" class="btn btn-success" title="<?= esc(lang('Items.add_voice_alias')) ?>">
+                            <span class="glyphicon glyphicon-ok"></span>
+                        </button>
+                        <button type="button" id="clear_voice_alias_button" class="btn btn-danger" title="<?= esc(lang('Items.clear_voice_alias')) ?>">
+                            <span class="glyphicon glyphicon-remove"></span>
+                        </button>
+                    </span>
+                </div>
+                <ul id="voice_aliases_list" class="list-unstyled" style="margin-top: 6px; margin-bottom: 0;">
+                    <?php foreach ($voice_aliases as $voice_alias): ?>
+                        <li class="voice-alias-row" data-alias-key="<?= esc(mb_strtolower(trim($voice_alias['alias']), 'UTF-8'), 'attr') ?>" style="margin-bottom: 4px;">
+                            <input type="hidden" name="voice_aliases[]" value="<?= esc($voice_alias['alias'], 'attr') ?>">
+                            <span><?= esc($voice_alias['alias']) ?></span>
+                            <button type="button" class="btn btn-danger btn-xs remove-voice-alias" title="<?= esc(lang('Items.remove_voice_alias')) ?>" style="margin-left: 6px;">
+                                <span class="glyphicon glyphicon-remove"></span>
+                            </button>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+                <small class="help-block" style="margin-bottom: 0;"><?= esc(lang('Items.voice_alias_help')) ?></small>
             </div>
         </div>
 
@@ -508,6 +543,55 @@
         $('#cost_price, #profit_percent').on('input change', updateSalePrice);
         $('#unit_price').on('input change', updateProfitPercent);
 
+        const addVoiceAlias = function() {
+            const $input = $('#voice_alias_input');
+            const alias = $.trim($input.val());
+            const key = alias.toLocaleLowerCase('es-MX');
+
+            if (alias === '') {
+                return;
+            }
+
+            const exists = $('#voice_aliases_list .voice-alias-row').filter(function() {
+                return $(this).data('alias-key') === key;
+            }).length > 0;
+
+            if (exists) {
+                $input.val('').focus();
+                return;
+            }
+
+            const $row = $('<li>', {
+                class: 'voice-alias-row',
+                'data-alias-key': key,
+                css: { marginBottom: '4px' }
+            });
+            $('<input>', { type: 'hidden', name: 'voice_aliases[]', value: alias }).appendTo($row);
+            $('<span>').text(alias).appendTo($row);
+            $('<button>', {
+                type: 'button',
+                class: 'btn btn-danger btn-xs remove-voice-alias',
+                title: "<?= esc(lang('Items.remove_voice_alias'), 'js') ?>",
+                css: { marginLeft: '6px' }
+            }).append($('<span>', { class: 'glyphicon glyphicon-remove' })).appendTo($row);
+            $('#voice_aliases_list').append($row);
+            $input.val('').focus();
+        };
+
+        $('#add_voice_alias_button').click(addVoiceAlias);
+        $('#clear_voice_alias_button').click(function() {
+            $('#voice_alias_input').val('').focus();
+        });
+        $('#voice_alias_input').keypress(function(event) {
+            if (event.which === 13) {
+                event.preventDefault();
+                addVoiceAlias();
+            }
+        });
+        $('#voice_aliases_list').on('click', '.remove-voice-alias', function() {
+            $(this).closest('.voice-alias-row').remove();
+        });
+
         const fill_tax_category_value = function(event, ui) {
             event.preventDefault();
             $("input[name='tax_category_id']").val(ui.item.value);
@@ -579,6 +663,7 @@
                                     '#tax_percent_name_1, #category, #reference_number, #name, #cost_price, #profit_percent, #unit_price, #taxed_cost_price, #taxed_unit_price, #definition_name, [name^="attribute_links"]').val('');
                                 // De-select any checkboxes, radios and drop-down menus
                                 $(':input', '#item_form').removeAttr('checked').removeAttr('selected');
+                                $('#voice_aliases_list').empty();
                             } else {
                                 dialog_support.hide();
                             }
