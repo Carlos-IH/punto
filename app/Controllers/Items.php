@@ -974,6 +974,7 @@ class Items extends Secure_Controller
 
         $success = $this->item->save_value($itemData, $itemId);
         $newItem = false;
+        $voiceAliasSaveFailed = false;
 
         if ($success) {
             if ($itemId === NEW_ENTRY) {
@@ -1036,7 +1037,10 @@ class Items extends Secure_Controller
             }
             $success = $success && $this->saveItemAttributes($itemId);
             $voiceAliases = $this->request->getPost('voice_aliases');
-            $success = $success && $this->item_voice_alias->replaceForItem($itemId, is_array($voiceAliases) ? $voiceAliases : []);
+            if ($success && !$this->item_voice_alias->replaceForItem($itemId, is_array($voiceAliases) ? $voiceAliases : [])) {
+                $success = false;
+                $voiceAliasSaveFailed = true;
+            }
         }
 
         // Check all success conditions before committing
@@ -1049,7 +1053,9 @@ class Items extends Secure_Controller
 
         // Rollback on failure
         $db->transRollback();
-        $message = $uploadSuccess ? lang('Items.error_adding_updating') . ' ' . $itemData['name'] : strip_tags($uploadData['error']);
+        $message = !$uploadSuccess
+            ? strip_tags($uploadData['error'])
+            : ($voiceAliasSaveFailed ? lang('Items.voice_alias_save_failed') : lang('Items.error_adding_updating') . ' ' . $itemData['name']);
 
         return $this->response->setJSON(['success' => false, 'message' => $message, 'id' => $itemId]);
     }

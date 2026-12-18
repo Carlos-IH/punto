@@ -80,7 +80,7 @@
                 </div>
                 <ul id="voice_aliases_list" class="list-unstyled" style="margin-top: 6px; margin-bottom: 0;">
                     <?php foreach ($voice_aliases as $voice_alias): ?>
-                        <li class="voice-alias-row" data-alias-key="<?= esc(mb_strtolower(trim($voice_alias['alias']), 'UTF-8'), 'attr') ?>" style="margin-bottom: 4px;">
+                        <li class="voice-alias-row" data-alias-key="<?= esc(\App\Models\Item_voice_alias::normalize($voice_alias['alias']), 'attr') ?>" style="margin-bottom: 4px;">
                             <input type="hidden" name="voice_aliases[]" value="<?= esc($voice_alias['alias'], 'attr') ?>">
                             <span><?= esc($voice_alias['alias']) ?></span>
                             <button type="button" class="btn btn-danger btn-xs remove-voice-alias" title="<?= esc(lang('Items.remove_voice_alias')) ?>" style="margin-left: 6px;">
@@ -543,22 +543,31 @@
         $('#cost_price, #profit_percent').on('input change', updateSalePrice);
         $('#unit_price').on('input change', updateProfitPercent);
 
+        const normalizeVoiceAliasKey = function(value) {
+            return String(value || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLocaleLowerCase('es-MX')
+                .replace(/\s+/g, ' ')
+                .trim();
+        };
+
         const addVoiceAlias = function() {
             const $input = $('#voice_alias_input');
             const alias = $.trim($input.val());
-            const key = alias.toLocaleLowerCase('es-MX');
+            const key = normalizeVoiceAliasKey(alias);
 
             if (alias === '') {
-                return;
+                return false;
             }
 
             const exists = $('#voice_aliases_list .voice-alias-row').filter(function() {
-                return $(this).data('alias-key') === key;
+                return normalizeVoiceAliasKey($(this).find('input[name="voice_aliases[]"]').val()) === key;
             }).length > 0;
 
             if (exists) {
                 $input.val('').focus();
-                return;
+                return false;
             }
 
             const $row = $('<li>', {
@@ -576,6 +585,7 @@
             }).append($('<span>', { class: 'glyphicon glyphicon-remove' })).appendTo($row);
             $('#voice_aliases_list').append($row);
             $input.val('').focus();
+            return true;
         };
 
         $('#add_voice_alias_button').click(addVoiceAlias);
@@ -652,6 +662,9 @@
         const init_validation = function() {
             $('#item_form').validate($.extend({
                 submitHandler: function(form, event) { // Event is not used as a parameter here
+                    // Do not lose an alias that was typed or dictated but not
+                    // confirmed with the green button before saving.
+                    addVoiceAlias();
                     $(form).ajaxSubmit({
                         success: function(response) {
                             let stay_open = dialog_support.clicked_id() != 'submit';

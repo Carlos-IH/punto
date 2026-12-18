@@ -258,7 +258,13 @@ class Item_voice_alias extends Model
             return false;
         }
 
-        $this->db->table($this->table)->where('item_id', $itemId)->delete();
+        if (!$this->db->table($this->table)->where('item_id', $itemId)->delete()) {
+            log_message('error', 'Unable to remove voice aliases for item {itemId}: {error}', [
+                'itemId' => $itemId,
+                'error'  => json_encode($this->db->error(), JSON_UNESCAPED_UNICODE),
+            ]);
+            return false;
+        }
 
         $rows = [];
         $seen = [];
@@ -278,7 +284,20 @@ class Item_voice_alias extends Model
             ];
         }
 
-        return empty($rows) || $this->insertBatch($rows) !== false;
+        if (empty($rows)) {
+            return true;
+        }
+
+        $inserted = $this->insertBatch($rows);
+        if ($inserted === false) {
+            log_message('error', 'Unable to save voice aliases for item {itemId}: {error}', [
+                'itemId' => $itemId,
+                'error'  => json_encode($this->db->error(), JSON_UNESCAPED_UNICODE),
+            ]);
+            return false;
+        }
+
+        return true;
     }
 
     /**
