@@ -725,16 +725,58 @@ helper('url');
             recognition.interimResults = true;
             recognition.maxAlternatives = 3;
             let voiceTranscript = '';
+            let voiceInterimTranscript = '';
             let voiceSilenceTimer = null;
+            let voiceRestartTimer = null;
+            let voiceRequested = false;
             let voiceStopping = false;
+            let voiceProcessing = false;
+
+            const voiceSilenceDelay = 4000;
+            const recoverableVoiceErrors = ['aborted', 'audio-capture', 'network', 'no-speech'];
+
+            const clearVoiceTimers = function() {
+                clearTimeout(voiceSilenceTimer);
+                clearTimeout(voiceRestartTimer);
+            };
+
+            const startRecognition = function() {
+                if (!voiceRequested || voiceProcessing) {
+                    return;
+                }
+
+                try {
+                    recognition.start();
+                } catch (error) {
+                    // Chrome can throw while a previous recognition instance is ending.
+                    // onend will retry it when the browser is ready.
+                    clearTimeout(voiceRestartTimer);
+                    voiceRestartTimer = setTimeout(startRecognition, 350);
+                }
+            };
+
+            const scheduleRecognitionRetry = function() {
+                if (!voiceRequested || voiceProcessing || voiceStopping) {
+                    return;
+                }
+
+                clearTimeout(voiceRestartTimer);
+                $voiceStatus.text("<?= esc(lang('Sales.voice_retrying'), 'js') ?>").show();
+                voiceRestartTimer = setTimeout(startRecognition, 500);
+            };
 
             const processVoiceOrder = function() {
-                const transcript = $.trim(voiceTranscript);
+                const transcript = $.trim(voiceTranscript + ' ' + voiceInterimTranscript);
                 if (transcript === '') {
                     $('#item').focus();
                     return;
                 }
 
+                if (voiceProcessing) {
+                    return;
+                }
+
+                voiceProcessing = true;
                 $voiceStatus.text("<?= esc(lang('Sales.voice_processing'), 'js') ?>").show();
                 $.post("<?= esc($controller_name . '/voiceOrder') ?>", { transcript: transcript }, function(response) {
                     const ambiguousText = (response.ambiguous || []).map(function(item) {
@@ -755,54 +797,90 @@ helper('url');
                 }, 'json').fail(function() {
                     $.notify({ message: "<?= esc(lang('Sales.voice_order_failed'), 'js') ?>" }, { type: 'danger' });
                     $('#item').val(transcript).focus();
+                }).always(function() {
+                    voiceProcessing = false;
                 });
             };
 
             recognition.onstart = function() {
-                voiceTranscript = '';
                 voiceStopping = false;
                 $voiceButton.removeClass('btn-default').addClass('btn-danger');
                 $voiceStatus.text("<?= esc(lang(ucfirst($controller_name) . '.voice_listening'), 'js') ?>").show();
             };
 
             recognition.onresult = function(event) {
+                let interimTranscript = '';
+
                 for (let index = event.resultIndex; index < event.results.length; index++) {
                     if (event.results[index].isFinal) {
                         voiceTranscript += ' ' + event.results[index][0].transcript;
+                    } else {
+                        interimTranscript += ' ' + event.results[index][0].transcript;
                     }
                 }
 
-                $('#item').val($.trim(voiceTranscript));
+                voiceInterimTranscript = interimTranscript;
+                $('#item').val($.trim(voiceTranscript + ' ' + voiceInterimTranscript));
                 clearTimeout(voiceSilenceTimer);
                 voiceSilenceTimer = setTimeout(function() {
                     voiceStopping = true;
+                    voiceRequested = false;
                     recognition.stop();
-                }, 1800);
+                }, voiceSilenceDelay);
             };
 
-            recognition.onerror = function() {
-                $voiceStatus.hide();
+            recognition.onerror = function(event) {
+                if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                    voiceRequested = false;
+                    voiceStopping = false;
+                    clearVoiceTimers();
+                    $voiceStatus.text("<?= esc(lang('Sales.voice_permission_denied'), 'js') ?>").show();
+                    return;
+                }
+
+                if (voiceRequested && recoverableVoiceErrors.indexOf(event.error) !== -1) {
+                    scheduleRecognitionRetry();
+                }
             };
 
             recognition.onend = function() {
-                $voiceButton.removeClass('btn-danger').addClass('btn-default');
                 clearTimeout(voiceSilenceTimer);
-                if (voiceStopping || $.trim(voiceTranscript) !== '') {
+
+                if (voiceRequested && !voiceStopping && !voiceProcessing) {
+                    // The browser may end a continuous session on its own. Keep the
+                    // same order and reopen recognition without making the user click.
+                    scheduleRecognitionRetry();
+                    return;
+                }
+
+                $voiceButton.removeClass('btn-danger').addClass('btn-default');
+                clearTimeout(voiceRestartTimer);
+                if (voiceStopping) {
                     processVoiceOrder();
                 }
             };
 
             $voiceButton.click(function() {
-                try {
-                    if ($voiceButton.hasClass('btn-danger')) {
-                        voiceStopping = true;
+                if (voiceRequested) {
+                    voiceRequested = false;
+                    voiceStopping = true;
+                    clearVoiceTimers();
+                    try {
                         recognition.stop();
-                    } else {
-                        recognition.start();
+                    } catch (error) {
+                        processVoiceOrder();
                     }
-                } catch (error) {
-                    recognition.stop();
+                    return;
                 }
+
+                voiceTranscript = '';
+                voiceInterimTranscript = '';
+                voiceStopping = false;
+                voiceProcessing = false;
+                voiceRequested = true;
+                $('#item').val('');
+                $voiceStatus.text("<?= esc(lang('Sales.voice_starting'), 'js') ?>").show();
+                startRecognition();
             });
         }
 
