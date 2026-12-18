@@ -224,6 +224,63 @@ class Sales extends Secure_Controller
     }
 
     /**
+     * Adds every recognized product from a spoken order to the current sale.
+     *
+     * @return ResponseInterface
+     * @noinspection PhpUnused
+     */
+    public function postVoiceOrder(): ResponseInterface
+    {
+        $transcript = trim((string) $this->request->getPost('transcript'));
+        $order = $this->item_voice_alias->parseVoiceOrder($transcript);
+
+        if ($order['matches'] === []) {
+            return $this->response->setJSON([
+                'success'   => false,
+                'ambiguous' => $order['ambiguous'],
+                'message'   => $order['ambiguous'] !== []
+                    ? lang('Sales.voice_order_ambiguous')
+                    : lang('Sales.voice_order_not_found'),
+            ]);
+        }
+
+        $discount = $this->config['default_sales_discount'];
+        $discountType = $this->config['default_sales_discount_type'];
+        $customerId = $this->sale_lib->get_customer();
+
+        if ($customerId != NEW_ENTRY) {
+            $customer = $this->customer->getInfo($customerId);
+            if ($customer->discount != '') {
+                $discount = $customer->discount;
+                $discountType = $customer->discount_type;
+            }
+        }
+
+        $itemLocation = $this->sale_lib->get_sale_location();
+        $quantitySign = $this->sale_lib->get_mode() == 'return' ? -1 : 1;
+
+        foreach ($order['matches'] as $match) {
+            $itemId = (string) $match['item_id'];
+            $quantity = (string) ($match['quantity'] * $quantitySign);
+
+            if (!$this->sale_lib->add_item($itemId, $itemLocation, $quantity, $discount, $discountType)) {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => lang('Sales.voice_order_failed'),
+                ]);
+            }
+        }
+
+        return $this->response->setJSON([
+            'success'   => true,
+            'ambiguous' => $order['ambiguous'],
+            'message'   => $order['ambiguous'] !== []
+                ? lang('Sales.voice_order_partial')
+                : '',
+        ]);
+    }
+
+    /**
      * @return ResponseInterface
      */
     public function suggest_search(): ResponseInterface

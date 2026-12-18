@@ -721,21 +721,63 @@ helper('url');
         } else {
             const recognition = new SpeechRecognition();
             recognition.lang = 'es-MX';
-            recognition.continuous = false;
+            recognition.continuous = true;
             recognition.interimResults = true;
             recognition.maxAlternatives = 3;
+            let voiceTranscript = '';
+            let voiceSilenceTimer = null;
+            let voiceStopping = false;
+
+            const processVoiceOrder = function() {
+                const transcript = $.trim(voiceTranscript);
+                if (transcript === '') {
+                    $('#item').focus();
+                    return;
+                }
+
+                $voiceStatus.text("<?= esc(lang('Sales.voice_processing'), 'js') ?>").show();
+                $.post("<?= esc($controller_name . '/voiceOrder') ?>", { transcript: transcript }, function(response) {
+                    const ambiguousText = (response.ambiguous || []).map(function(item) {
+                        return item.term + ': ' + item.options.join(', ');
+                    }).join('; ');
+
+                    if (response.success) {
+                        if (ambiguousText !== '') {
+                            $.notify({ message: response.message + ' ' + ambiguousText }, { type: 'warning' });
+                            setTimeout(function() { window.location.reload(); }, 1500);
+                        } else {
+                            window.location.reload();
+                        }
+                    } else {
+                        $.notify({ message: response.message + (ambiguousText !== '' ? ' ' + ambiguousText : '') }, { type: 'warning' });
+                        $('#item').val(transcript).focus();
+                    }
+                }, 'json').fail(function() {
+                    $.notify({ message: "<?= esc(lang('Sales.voice_order_failed'), 'js') ?>" }, { type: 'danger' });
+                    $('#item').val(transcript).focus();
+                });
+            };
 
             recognition.onstart = function() {
+                voiceTranscript = '';
+                voiceStopping = false;
                 $voiceButton.removeClass('btn-default').addClass('btn-danger');
                 $voiceStatus.text("<?= esc(lang(ucfirst($controller_name) . '.voice_listening'), 'js') ?>").show();
             };
 
             recognition.onresult = function(event) {
-                let transcript = '';
                 for (let index = event.resultIndex; index < event.results.length; index++) {
-                    transcript += event.results[index][0].transcript;
+                    if (event.results[index].isFinal) {
+                        voiceTranscript += ' ' + event.results[index][0].transcript;
+                    }
                 }
-                $('#item').val($.trim(transcript));
+
+                $('#item').val($.trim(voiceTranscript));
+                clearTimeout(voiceSilenceTimer);
+                voiceSilenceTimer = setTimeout(function() {
+                    voiceStopping = true;
+                    recognition.stop();
+                }, 1800);
             };
 
             recognition.onerror = function() {
@@ -744,32 +786,20 @@ helper('url');
 
             recognition.onend = function() {
                 $voiceButton.removeClass('btn-danger').addClass('btn-default');
-                $voiceStatus.hide();
-
-                const transcript = $.trim($('#item').val());
-                if (transcript !== '') {
-                    // A single recognized result is safe to add automatically.
-                    // Multiple matches remain visible so the cashier can choose.
-                    $.getJSON("<?= esc($controller_name . '/itemSearch') ?>", { term: transcript }, function(suggestions) {
-                        if (suggestions.length === 1 && suggestions[0].value !== undefined) {
-                            $('#item').val(suggestions[0].value);
-                            $('#add_item_form').submit();
-                        } else {
-                            $('#item').focus();
-                            $('#item').autocomplete('search', transcript);
-                        }
-                    }).fail(function() {
-                        $('#item').focus();
-                        $('#item').autocomplete('search', transcript);
-                    });
-                } else {
-                    $('#item').focus();
+                clearTimeout(voiceSilenceTimer);
+                if (voiceStopping || $.trim(voiceTranscript) !== '') {
+                    processVoiceOrder();
                 }
             };
 
             $voiceButton.click(function() {
                 try {
-                    recognition.start();
+                    if ($voiceButton.hasClass('btn-danger')) {
+                        voiceStopping = true;
+                        recognition.stop();
+                    } else {
+                        recognition.start();
+                    }
                 } catch (error) {
                     recognition.stop();
                 }

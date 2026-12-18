@@ -46,6 +46,136 @@ class Item_voice_alias extends Model
         return count($rows) === 1 ? (int) $rows[0]['item_id'] : null;
     }
 
+    /**
+     * Finds catalog aliases and names mentioned in a spoken order.
+     * Longer terms win when one term contains another ("coca de 3" over
+     * "coca"), and overlapping matches are only counted once.
+     */
+    public function parseVoiceOrder(string $transcript): array
+    {
+        $normalizedTranscript = self::normalize($transcript);
+
+        if ($normalizedTranscript === '') {
+            return ['matches' => [], 'ambiguous' => []];
+        }
+
+        $rows = $this->db->table($this->table . ' AS aliases')
+            ->select('aliases.item_id, aliases.alias, items.name')
+            ->join('items', 'items.item_id = aliases.item_id')
+            ->where('items.deleted', 0)
+            ->whereIn('items.item_type', [ITEM, ITEM_AMOUNT_ENTRY])
+            ->get()
+            ->getResultArray();
+
+        $terms = [];
+        foreach ($rows as $row) {
+            $itemId = (int) $row['item_id'];
+            $terms[self::normalize($row['alias'])][$itemId] = $row['alias'];
+            $terms[self::normalize($row['name'])][$itemId] = $row['name'];
+        }
+
+        $terms = array_filter($terms, static fn (string $term): bool => $term !== '');
+        $normalizedWithBoundaries = ' ' . $normalizedTranscript . ' ';
+        $candidates = [];
+
+        foreach ($terms as $term => $itemTerms) {
+            $needle = ' ' . $term . ' ';
+            $offset = 0;
+
+            while (($position = strpos($normalizedWithBoundaries, $needle, $offset)) !== false) {
+                $start = $position;
+                $end = $position + strlen($needle) - 2;
+                $candidates[] = [
+                    'term'       => $term,
+                    'start'      => $start,
+                    'end'        => $end,
+                    'item_terms' => $itemTerms,
+                ];
+                $offset = $position + 1;
+            }
+        }
+
+        usort($candidates, static function (array $left, array $right): int {
+            $lengthComparison = strlen($right['term']) <=> strlen($left['term']);
+            return $lengthComparison !== 0 ? $lengthComparison : $left['start'] <=> $right['start'];
+        });
+
+        $selected = [];
+        foreach ($candidates as $candidate) {
+            $overlaps = false;
+            foreach ($selected as $existing) {
+                if ($candidate['start'] < $existing['end'] && $candidate['end'] > $existing['start']) {
+                    $overlaps = true;
+                    break;
+                }
+            }
+
+            if (!$overlaps) {
+                $selected[] = $candidate;
+            }
+        }
+
+        usort($selected, static fn (array $left, array $right): int => $left['start'] <=> $right['start']);
+
+        $matches = [];
+        $ambiguous = [];
+        $previousEnd = 0;
+
+        foreach ($selected as $candidate) {
+            $itemTerms = $candidate['item_terms'];
+            $prefix = substr($normalizedTranscript, $previousEnd, $candidate['start'] - $previousEnd);
+            $quantity = $this->parseVoiceQuantity($prefix);
+
+            if (count($itemTerms) !== 1) {
+                $ambiguous[] = [
+                    'term'    => $candidate['term'],
+                    'options' => array_values($itemTerms),
+                ];
+            } else {
+                $itemId = (int) array_key_first($itemTerms);
+                $matches[] = [
+                    'item_id'  => $itemId,
+                    'quantity' => $quantity,
+                    'term'     => $candidate['term'],
+                ];
+            }
+
+            $previousEnd = $candidate['end'];
+        }
+
+        return ['matches' => $matches, 'ambiguous' => $ambiguous];
+    }
+
+    private function parseVoiceQuantity(string $prefix): float
+    {
+        $pattern = '/(?:^|\s)(\d+(?:[.,]\d+)?|\d+\/\d+|medio|media|mitad|cuarto|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)'
+            . '(?:\s+(?:kilo|kilos|kilogramo|kilogramos|kg|gramo|gramos|g|litro|litros|l))?'
+            . '(?:\s+(?:de|del))?\s*$/u';
+
+        if (!preg_match($pattern, trim($prefix), $matches)) {
+            return 1.0;
+        }
+
+        $value = mb_strtolower($matches[1], 'UTF-8');
+        $words = [
+            'un' => 1.0, 'una' => 1.0, 'uno' => 1.0,
+            'dos' => 2.0, 'tres' => 3.0, 'cuatro' => 4.0, 'cinco' => 5.0,
+            'seis' => 6.0, 'siete' => 7.0, 'ocho' => 8.0, 'nueve' => 9.0, 'diez' => 10.0,
+            'medio' => 0.5, 'media' => 0.5, 'mitad' => 0.5, 'cuarto' => 0.25,
+        ];
+
+        if (isset($words[$value])) {
+            return $words[$value];
+        }
+
+        if (str_contains($value, '/')) {
+            [$numerator, $denominator] = array_map('floatval', explode('/', $value, 2));
+            return $denominator > 0 ? $numerator / $denominator : 1.0;
+        }
+
+        return max(0.000001, (float) str_replace(',', '.', $value));
+    }
+
     public function replaceForItem(int $itemId, array $aliases): bool
     {
         if ($this->getConflictingAliases($aliases, $itemId) !== []) {
