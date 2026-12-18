@@ -11,7 +11,7 @@ use Config\OSPOS;
             <div class="jumbotron push-spaces">
                 <strong>
                     © 2010 - <?= date('Y') ?> ·
-                    <a href="https://opensourcepos.org" target="_blank">opensourcepos.org</a> ·
+                    <span>CACN</span> ·
                     <?= esc(config('App')->application_version) ?> -
                     <a target="_blank" href="https://github.com/opensourcepos/opensourcepos/commit/<?= esc(config(OSPOS::class)->commit_sha1) ?>">
                         <?= esc(substr(config(OSPOS::class)->commit_sha1, 0, 6)); ?>

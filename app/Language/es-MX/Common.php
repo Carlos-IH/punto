@@ -76,8 +76,8 @@ return [
     'unknown'                        => 'Desconocido',
     'view_recent_sales'              => 'Ver Ventas Recientes',
     'welcome'                        => 'Bienvenido(a)',
-    'welcome_message'                => 'Bienvenido(a) a OSPOS, haga clic en un módulo para comenzar.',
+    'welcome_message'                => 'Bienvenido(a) a PuntoV, haga clic en un módulo para comenzar.',
     'yes'                            => 'Si',
-    'you_are_using_ospos'            => 'Está utilizando la versión de Código Abierto de Punto de Venta',
+    'you_are_using_ospos'            => 'Está utilizando PuntoV',
     'zip'                            => 'CP',
 ];
