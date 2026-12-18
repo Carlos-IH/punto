@@ -59,15 +59,18 @@ class Item_voice_alias extends Model
             return ['matches' => [], 'ambiguous' => []];
         }
 
-        $rows = $this->db->table($this->table . ' AS aliases')
-            ->select('aliases.item_id, aliases.alias, items.name')
-            ->join('items', 'items.item_id = aliases.item_id')
+        // Start from the catalog so an item can be found by its name even
+        // when no voice alias has been registered yet.
+        $rows = $this->db->table('items')
+            ->select('items.item_id, items.name, items.item_type, aliases.alias')
+            ->join($this->table . ' AS aliases', 'aliases.item_id = items.item_id', 'left')
             ->where('items.deleted', 0)
             ->whereIn('items.item_type', [ITEM, ITEM_AMOUNT_ENTRY])
             ->get()
             ->getResultArray();
 
         $terms = [];
+        $itemTypes = [];
         $voiceStopWords = [
             'a', 'al', 'con', 'de', 'del', 'el', 'en', 'la', 'las', 'los',
             'para', 'por', 'un', 'una', 'y', 'kilo', 'kilos', 'kilogramo',
@@ -102,6 +105,7 @@ class Item_voice_alias extends Model
 
         foreach ($rows as $row) {
             $itemId = (int) $row['item_id'];
+            $itemTypes[$itemId] = (int) $row['item_type'];
             $addTerm((string) $row['alias'], $itemId, (string) $row['alias']);
             $addTerm((string) $row['name'], $itemId, (string) $row['name']);
         }
@@ -157,6 +161,25 @@ class Item_voice_alias extends Model
             $itemTerms = $candidate['item_terms'];
             $prefix = substr($normalizedTranscript, $previousEnd, $candidate['start'] - $previousEnd);
             $parsedQuantity = $this->parseVoiceQuantity($prefix);
+
+            $requiresAmountEntry = $parsedQuantity['amount'] !== null
+                || fmod((float) $parsedQuantity['quantity'], 1.0) != 0.0;
+
+            // When a short spoken term matches both a complete-piece item and
+            // a weight/amount item, use the latter for fractional requests.
+            // If none exists, the controller will enforce the complete-piece
+            // rule and return a clear message instead of adding the wrong item.
+            if ($requiresAmountEntry && count($itemTerms) > 1) {
+                $amountItemTerms = array_filter(
+                    $itemTerms,
+                    static fn (int $itemId): bool => ($itemTypes[$itemId] ?? ITEM) == ITEM_AMOUNT_ENTRY,
+                    ARRAY_FILTER_USE_KEY
+                );
+
+                if ($amountItemTerms !== []) {
+                    $itemTerms = $amountItemTerms;
+                }
+            }
 
             if (count($itemTerms) !== 1) {
                 $ambiguous[] = [
