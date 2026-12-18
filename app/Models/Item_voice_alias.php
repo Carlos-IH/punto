@@ -20,6 +20,32 @@ class Item_voice_alias extends Model
             ->findAll();
     }
 
+    /**
+     * Resolves a unique exact alias to an active catalog item.
+     *
+     * Returning null for an ambiguous alias keeps the sales register from
+     * guessing when legacy data contains the same alias on multiple items.
+     */
+    public function findUniqueItemId(string $alias): ?int
+    {
+        $normalized = self::normalize($alias);
+
+        if ($normalized === '') {
+            return null;
+        }
+
+        $rows = $this->db->table($this->table . ' AS aliases')
+            ->select('aliases.item_id')
+            ->join('items', 'items.item_id = aliases.item_id')
+            ->where('aliases.alias_normalized', $normalized)
+            ->where('items.deleted', 0)
+            ->limit(2)
+            ->get()
+            ->getResultArray();
+
+        return count($rows) === 1 ? (int) $rows[0]['item_id'] : null;
+    }
+
     public function replaceForItem(int $itemId, array $aliases): bool
     {
         if ($this->getConflictingAliases($aliases, $itemId) !== []) {

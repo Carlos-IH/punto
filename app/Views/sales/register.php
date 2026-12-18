@@ -745,8 +745,26 @@ helper('url');
             recognition.onend = function() {
                 $voiceButton.removeClass('btn-danger').addClass('btn-default');
                 $voiceStatus.hide();
-                $('#item').focus();
-                $('#item').autocomplete('search', $('#item').val());
+
+                const transcript = $.trim($('#item').val());
+                if (transcript !== '') {
+                    // A single recognized result is safe to add automatically.
+                    // Multiple matches remain visible so the cashier can choose.
+                    $.getJSON("<?= esc($controller_name . '/itemSearch') ?>", { term: transcript }, function(suggestions) {
+                        if (suggestions.length === 1 && suggestions[0].value !== undefined) {
+                            $('#item').val(suggestions[0].value);
+                            $('#add_item_form').submit();
+                        } else {
+                            $('#item').focus();
+                            $('#item').autocomplete('search', transcript);
+                        }
+                    }).fail(function() {
+                        $('#item').focus();
+                        $('#item').autocomplete('search', transcript);
+                    });
+                } else {
+                    $('#item').focus();
+                }
             };
 
             $voiceButton.click(function() {

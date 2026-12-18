@@ -14,6 +14,7 @@ use App\Models\Employee;
 use App\Models\Giftcard;
 use App\Models\Inventory;
 use App\Models\Item;
+use App\Models\Item_voice_alias;
 use App\Models\Item_kit;
 use App\Models\Sale;
 use App\Models\Stock_location;
@@ -39,6 +40,7 @@ class Sales extends Secure_Controller
     private Dinner_table $dinner_table;
     protected Employee $employee;
     private Item $item;
+    private Item_voice_alias $item_voice_alias;
     private Item_kit $item_kit;
     private Sale $sale;
     private Stock_location $stock_location;
@@ -59,6 +61,7 @@ class Sales extends Secure_Controller
         $this->customer = model(Customer::class);
         $this->sale = model(Sale::class);
         $this->item = model(Item::class);
+        $this->item_voice_alias = model(Item_voice_alias::class);
         $this->item_kit = model(Item_kit::class);
         $this->stock_location = model(Stock_location::class);
         $this->customer_rewards = model(Customer_rewards::class);
@@ -577,6 +580,14 @@ class Sales extends Secure_Controller
         }
 
         $item_id_or_number_or_item_kit_or_receipt = $this->request->getPost('item', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+
+        // A unique voice alias can be submitted directly (for example,
+        // "medio de arroz") without first selecting the autocomplete row.
+        $aliasItemId = $this->item_voice_alias->findUniqueItemId($item_id_or_number_or_item_kit_or_receipt);
+        if ($aliasItemId !== null) {
+            $item_id_or_number_or_item_kit_or_receipt = (string) $aliasItemId;
+        }
+
         $this->token_lib->parse_barcode($quantity, $price, $item_id_or_number_or_item_kit_or_receipt);
         $mode = $this->sale_lib->get_mode();
         $quantity = ($mode == 'return') ? -$quantity : $quantity;
