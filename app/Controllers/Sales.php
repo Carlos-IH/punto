@@ -232,8 +232,24 @@ class Sales extends Secure_Controller
     public function postVoiceOrder(): ResponseInterface
     {
         $transcript = trim((string) $this->request->getPost('transcript'));
-        $order = $this->item_voice_alias->parseVoiceOrder($transcript);
-        return $this->response->setJSON($this->addVoiceOrderToCart($order));
+
+        try {
+            $order = $this->item_voice_alias->parseVoiceOrder($transcript);
+            return $this->response->setJSON($this->addVoiceOrderToCart($order));
+        } catch (\Throwable $exception) {
+            log_message('error', 'Voice order failed: {class}: {message} at {file}:{line}', [
+                'class'   => $exception::class,
+                'message' => $exception->getMessage(),
+                'file'    => $exception->getFile(),
+                'line'    => $exception->getLine(),
+            ]);
+
+            return $this->response->setJSON([
+                'success'   => false,
+                'ambiguous' => [],
+                'message'   => lang('Sales.voice_order_failed'),
+            ]);
+        }
     }
 
     /**
@@ -714,8 +730,19 @@ class Sales extends Secure_Controller
         // voice parser instead of trying to add the whole sentence as an item
         // number (which produced the generic "unable to add" message).
         if ($this->isVoiceOrderText($item_id_or_number_or_item_kit_or_receipt)) {
-            $voiceOrder = $this->item_voice_alias->parseVoiceOrder($item_id_or_number_or_item_kit_or_receipt);
-            $voiceResult = $this->addVoiceOrderToCart($voiceOrder);
+            try {
+                $voiceOrder = $this->item_voice_alias->parseVoiceOrder($item_id_or_number_or_item_kit_or_receipt);
+                $voiceResult = $this->addVoiceOrderToCart($voiceOrder);
+            } catch (\Throwable $exception) {
+                log_message('error', 'Typed voice order failed: {class}: {message} at {file}:{line}', [
+                    'class'   => $exception::class,
+                    'message' => $exception->getMessage(),
+                    'file'    => $exception->getFile(),
+                    'line'    => $exception->getLine(),
+                ]);
+                $data['error'] = lang('Sales.voice_order_failed');
+                return $this->reload($data);
+            }
 
             if (!$voiceResult['success']) {
                 $data['error'] = $voiceResult['message'];
