@@ -337,6 +337,12 @@ class Sales extends Secure_Controller
             $quantity = bcmul($quantity, (string) $quantitySign, $quantityDecimals);
 
             if (!$this->sale_lib->add_item($itemId, $itemLocation, $quantity, $discount, $discountType)) {
+                log_message('error', 'Voice order could not add item {itemId}: itemInfo={itemInfo}, quantity={quantity}, location={location}', [
+                    'itemId'   => $itemId,
+                    'itemInfo' => $itemInfo === '' ? 'not-found' : 'found',
+                    'quantity' => $quantity,
+                    'location' => $itemLocation,
+                ]);
                 return [
                     'success' => false,
                     'message' => lang('Sales.voice_order_failed'),
