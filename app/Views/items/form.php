@@ -94,7 +94,7 @@
         </div>
 
         <div class="form-group form-group-sm">
-            <?= form_label(lang('Items.category'), 'category', ['class' => 'control-label col-xs-3 text-danger required']) ?>
+            <?= form_label(lang('Items.category'), 'category', ['class' => 'control-label col-xs-3' . ($config['category_dropdown'] !== '1' ? ' text-danger required' : '')]) ?>
             <div class="col-xs-8">
                 <div class="input-group">
                     <span class="input-group-addon input-sm"><span class="glyphicon glyphicon-tag"></span></span>
@@ -678,7 +678,7 @@
 
                 rules: {
                     name: 'required',
-                    category: 'required',
+                    category: <?= $config['category_dropdown'] === '1' ? 'false' : "'required'" ?>,
                     item_number: {
                         required: false,
                         remote: {
