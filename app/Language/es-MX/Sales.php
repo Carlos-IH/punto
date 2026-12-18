@@ -73,6 +73,7 @@ return [
     'voice_order_ambiguous'             => 'No pude distinguir entre algunas opciones del pedido.',
     'voice_order_partial'               => 'Agregué los productos identificados; revisa las opciones restantes.',
     'voice_order_failed'                => 'No se pudo agregar el pedido por voz.',
+    'voice_standard_item_fractional'    => 'El artículo "{0}" es estándar y solo se puede vender por pieza completa.',
     'giftcard'                          => 'Tarjeta de regalo',
     'giftcard_balance'                  => 'Balance de Tarjeta de Regalo',
     'giftcard_number'                   => 'Número de tarjeta de regalo',

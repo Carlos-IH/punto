@@ -73,6 +73,7 @@ return [
     'voice_order_ambiguous'             => 'Some order items matched multiple products.',
     'voice_order_partial'               => 'Identified products were added; review the remaining options.',
     'voice_order_failed'                => 'The voice order could not be added.',
+    'voice_standard_item_fractional'    => 'The item "{0}" is standard and can only be sold as a complete piece.',
     'giftcard'                          => 'Gift Card',
     'giftcard_balance'                  => 'Gift Card Balance',
     'giftcard_number'                   => 'Gift Card Number',

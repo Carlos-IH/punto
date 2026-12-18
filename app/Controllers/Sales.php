@@ -244,6 +244,34 @@ class Sales extends Secure_Controller
             ]);
         }
 
+        // Standard items are sold only as complete pieces. Validate the whole
+        // voice order before changing the cart so a mixed order cannot add
+        // some lines and then fail on a fractional standard item.
+        $resolvedItems = [];
+        $fractionalStandardTerms = [];
+        foreach ($order['matches'] as $index => $match) {
+            $itemId = (string) $match['item_id'];
+            $itemInfo = $this->item->get_info_by_id_or_number($itemId, false);
+            $resolvedItems[$index] = $itemInfo;
+
+            if ($itemInfo !== ''
+                && $itemInfo->item_type != ITEM_AMOUNT_ENTRY
+                && (($match['amount'] ?? null) !== null || fmod((float) $match['quantity'], 1.0) != 0.0)) {
+                $fractionalStandardTerms[] = $match['term'];
+            }
+        }
+
+        if ($fractionalStandardTerms !== []) {
+            return $this->response->setJSON([
+                'success'   => false,
+                'ambiguous' => $order['ambiguous'],
+                'message'   => lang(
+                    'Sales.voice_standard_item_fractional',
+                    [implode(', ', array_unique($fractionalStandardTerms))]
+                ),
+            ]);
+        }
+
         $discount = $this->config['default_sales_discount'];
         $discountType = $this->config['default_sales_discount_type'];
         $customerId = $this->sale_lib->get_customer();
@@ -259,9 +287,9 @@ class Sales extends Secure_Controller
         $itemLocation = $this->sale_lib->get_sale_location();
         $quantitySign = $this->sale_lib->get_mode() == 'return' ? -1 : 1;
 
-        foreach ($order['matches'] as $match) {
+        foreach ($order['matches'] as $index => $match) {
             $itemId = (string) $match['item_id'];
-            $itemInfo = $this->item->get_info_by_id_or_number($itemId, false);
+            $itemInfo = $resolvedItems[$index];
             $quantity = (string) $match['quantity'];
             $quantityDecimals = $itemInfo !== '' && $itemInfo->item_type == ITEM_AMOUNT_ENTRY
                 ? amount_entry_quantity_decimals()
