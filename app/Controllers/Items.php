@@ -805,6 +805,15 @@ class Items extends Secure_Controller
             if ($error !== null) {
                 return $error;
             }
+
+            $conflictingAliases = $this->item_voice_alias->getConflictingAliases($voiceAliasesInput, $itemId);
+            if ($conflictingAliases !== []) {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => lang('Items.voice_alias_duplicate', [implode(', ', $conflictingAliases)]),
+                    'id'      => $itemId,
+                ]);
+            }
         }
 
         $taxNamesInput = $this->request->getPost('tax_names');

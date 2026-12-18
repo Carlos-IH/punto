@@ -22,6 +22,10 @@ class Item_voice_alias extends Model
 
     public function replaceForItem(int $itemId, array $aliases): bool
     {
+        if ($this->getConflictingAliases($aliases, $itemId) !== []) {
+            return false;
+        }
+
         $this->db->table($this->table)->where('item_id', $itemId)->delete();
 
         $rows = [];
@@ -43,6 +47,37 @@ class Item_voice_alias extends Model
         }
 
         return empty($rows) || $this->insertBatch($rows) !== false;
+    }
+
+    /**
+     * Finds aliases already assigned to another item.
+     * Comparison is case-, accent- and whitespace-insensitive through normalize().
+     */
+    public function getConflictingAliases(array $aliases, int $itemId): array
+    {
+        $normalizedAliases = [];
+        foreach ($aliases as $alias) {
+            $alias = trim((string) $alias);
+            $normalized = self::normalize($alias);
+
+            if ($normalized !== '') {
+                $normalizedAliases[$normalized] = $alias;
+            }
+        }
+
+        if ($normalizedAliases === []) {
+            return [];
+        }
+
+        $rows = $this->select('alias, alias_normalized')
+            ->whereIn('alias_normalized', array_keys($normalizedAliases))
+            ->where('item_id !=', $itemId)
+            ->findAll();
+
+        return array_values(array_unique(array_map(
+            static fn (array $row): string => $row['alias'],
+            $rows
+        )));
     }
 
     public static function normalize(string $value): string

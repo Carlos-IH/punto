@@ -125,6 +125,7 @@ return [
     'unit_price_required'                => 'El precio de venta es un campo obligatorio.',
     'unit_price_less_than_cost'          => 'El precio de venta debe ser igual o mayor que el precio de compra.',
     'voice_alias_invalid'                => 'El apodo de voz no es válido o supera los 100 caracteres.',
+    'voice_alias_duplicate'              => 'El apodo de voz ya está asignado a otro artículo: {0}.',
     'voice_aliases'                      => 'Apodos de voz',
     'voice_alias_help'                   => 'Agrega las formas en que normalmente llamas a este artículo.',
     'voice_alias_placeholder'            => 'Ejemplo: coca de salchicha',

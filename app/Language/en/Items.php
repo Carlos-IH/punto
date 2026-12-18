@@ -125,6 +125,7 @@ return [
     'unit_price_required'                => 'Retail Price is a required field.',
     'unit_price_less_than_cost'          => 'Sale price must be equal to or greater than purchase price.',
     'voice_alias_invalid'                => 'The voice alias is invalid or exceeds 100 characters.',
+    'voice_alias_duplicate'              => 'The voice alias is already assigned to another item: {0}.',
     'voice_aliases'                      => 'Voice aliases',
     'voice_alias_help'                   => 'Add the ways you commonly refer to this item.',
     'voice_alias_placeholder'            => 'Example: sausage coke',
