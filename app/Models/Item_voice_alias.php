@@ -110,7 +110,6 @@ class Item_voice_alias extends Model
             $addTerm((string) $row['name'], $itemId, (string) $row['name']);
         }
 
-        $terms = array_filter($terms, static fn (string $term): bool => $term !== '');
         $normalizedWithBoundaries = ' ' . $normalizedTranscript . ' ';
         $candidates = [];
 

@@ -770,7 +770,7 @@ class Sales extends Secure_Controller
                     'file'    => $exception->getFile(),
                     'line'    => $exception->getLine(),
                 ]);
-                $data['error'] = lang('Sales.voice_order_failed') . ' [' . $exception::class . ': ' . $exception->getMessage() . ']';
+                $data['error'] = lang('Sales.voice_order_failed');
                 return $this->reload($data);
             }
 
