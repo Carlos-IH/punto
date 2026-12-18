@@ -68,10 +68,42 @@ class Item_voice_alias extends Model
             ->getResultArray();
 
         $terms = [];
+        $voiceStopWords = [
+            'a', 'al', 'con', 'de', 'del', 'el', 'en', 'la', 'las', 'los',
+            'para', 'por', 'un', 'una', 'y', 'kilo', 'kilos', 'kilogramo',
+            'kilogramos', 'kg', 'gramo', 'gramos', 'g', 'litro', 'litros',
+            'l', 'peso', 'pesos'
+        ];
+
+        $addTerm = static function (string $value, int $itemId, string $display) use (&$terms, $voiceStopWords): void {
+            $normalized = self::normalize($value);
+
+            if ($normalized === '') {
+                return;
+            }
+
+            $terms[$normalized][$itemId] = $display;
+
+            // A spoken order often omits the presentation details from the
+            // catalog name ("medio de arroz" for "Arroz 1kg"). Keep the full
+            // name/alias as the preferred match and add meaningful words as a
+            // fallback. Ambiguous words still go through the normal options
+            // response instead of guessing.
+            foreach (preg_split('/\s+/', $normalized) ?: [] as $word) {
+                if (mb_strlen($word, 'UTF-8') < 3
+                    || in_array($word, $voiceStopWords, true)
+                    || preg_match('/\d/u', $word)) {
+                    continue;
+                }
+
+                $terms[$word][$itemId] = $display;
+            }
+        };
+
         foreach ($rows as $row) {
             $itemId = (int) $row['item_id'];
-            $terms[self::normalize($row['alias'])][$itemId] = $row['alias'];
-            $terms[self::normalize($row['name'])][$itemId] = $row['name'];
+            $addTerm((string) $row['alias'], $itemId, (string) $row['alias']);
+            $addTerm((string) $row['name'], $itemId, (string) $row['name']);
         }
 
         $terms = array_filter($terms, static fn (string $term): bool => $term !== '');
@@ -124,7 +156,7 @@ class Item_voice_alias extends Model
         foreach ($selected as $candidate) {
             $itemTerms = $candidate['item_terms'];
             $prefix = substr($normalizedTranscript, $previousEnd, $candidate['start'] - $previousEnd);
-            $quantity = $this->parseVoiceQuantity($prefix);
+            $parsedQuantity = $this->parseVoiceQuantity($prefix);
 
             if (count($itemTerms) !== 1) {
                 $ambiguous[] = [
@@ -135,7 +167,8 @@ class Item_voice_alias extends Model
                 $itemId = (int) array_key_first($itemTerms);
                 $matches[] = [
                     'item_id'  => $itemId,
-                    'quantity' => $quantity,
+                    'quantity' => $parsedQuantity['quantity'],
+                    'amount'   => $parsedQuantity['amount'],
                     'term'     => $candidate['term'],
                 ];
             }
@@ -146,21 +179,41 @@ class Item_voice_alias extends Model
         return ['matches' => $matches, 'ambiguous' => $ambiguous];
     }
 
-    private function parseVoiceQuantity(string $prefix): float
+    private function parseVoiceQuantity(string $prefix): array
     {
+        $prefix = self::normalize($prefix);
+        $amountPattern = '/(?:^|\s)(?:por\s+)?(\d+(?:[.,]\d+)?|once|doce|trece|catorce|quince|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien)'
+            . '\s+pesos?(?:\s+(?:de|del))?\s*$/u';
+
+        if (preg_match($amountPattern, $prefix, $amountMatches)) {
+            return [
+                'quantity' => 1.0,
+                'amount'   => $this->parseVoiceNumber($amountMatches[1]),
+            ];
+        }
+
         $pattern = '/(?:^|\s)(\d+(?:[.,]\d+)?|\d+\/\d+|medio|media|mitad|cuarto|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)'
             . '(?:\s+(?:kilo|kilos|kilogramo|kilogramos|kg|gramo|gramos|g|litro|litros|l))?'
             . '(?:\s+(?:de|del))?\s*$/u';
 
-        if (!preg_match($pattern, trim($prefix), $matches)) {
-            return 1.0;
+        if (!preg_match($pattern, $prefix, $matches)) {
+            return ['quantity' => 1.0, 'amount' => null];
         }
 
-        $value = mb_strtolower($matches[1], 'UTF-8');
+        return ['quantity' => $this->parseVoiceNumber($matches[1]), 'amount' => null];
+    }
+
+    private function parseVoiceNumber(string $value): float
+    {
+        $value = mb_strtolower($value, 'UTF-8');
         $words = [
             'un' => 1.0, 'una' => 1.0, 'uno' => 1.0,
             'dos' => 2.0, 'tres' => 3.0, 'cuatro' => 4.0, 'cinco' => 5.0,
             'seis' => 6.0, 'siete' => 7.0, 'ocho' => 8.0, 'nueve' => 9.0, 'diez' => 10.0,
+            'once' => 11.0, 'doce' => 12.0, 'trece' => 13.0, 'catorce' => 14.0,
+            'quince' => 15.0, 'veinte' => 20.0, 'treinta' => 30.0, 'cuarenta' => 40.0,
+            'cincuenta' => 50.0, 'sesenta' => 60.0, 'setenta' => 70.0,
+            'ochenta' => 80.0, 'noventa' => 90.0, 'cien' => 100.0,
             'medio' => 0.5, 'media' => 0.5, 'mitad' => 0.5, 'cuarto' => 0.25,
         ];
 

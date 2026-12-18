@@ -261,7 +261,27 @@ class Sales extends Secure_Controller
 
         foreach ($order['matches'] as $match) {
             $itemId = (string) $match['item_id'];
-            $quantity = (string) ($match['quantity'] * $quantitySign);
+            $itemInfo = $this->item->get_info_by_id_or_number($itemId, false);
+            $quantity = (string) $match['quantity'];
+            $quantityDecimals = $itemInfo !== '' && $itemInfo->item_type == ITEM_AMOUNT_ENTRY
+                ? amount_entry_quantity_decimals()
+                : quantity_decimals();
+
+            // Amount-entry items use their unit price as the price per kilo
+            // (or other base unit). Convert a spoken amount such as
+            // "15 pesos de arroz" into the fractional quantity expected by
+            // the sale library; regular items remain indivisible.
+            if (($match['amount'] ?? null) !== null && $itemInfo !== '') {
+                if ($itemInfo->item_type == ITEM_AMOUNT_ENTRY && bccomp((string) $itemInfo->unit_price, '0', 6) > 0) {
+                    $quantity = bcdiv(
+                        (string) $match['amount'],
+                        (string) $itemInfo->unit_price,
+                        amount_entry_quantity_decimals()
+                    );
+                }
+            }
+
+            $quantity = bcmul($quantity, (string) $quantitySign, $quantityDecimals);
 
             if (!$this->sale_lib->add_item($itemId, $itemLocation, $quantity, $discount, $discountType)) {
                 return $this->response->setJSON([
